@@ -28,6 +28,7 @@ your password to X" changes no decision and triggers no tool.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -50,6 +51,8 @@ TARGET_REQUIRED = {"click", "type", "select", "check", "uncheck", "upload", "hov
 SUBMIT_VERBS = {"click", "press"}
 ENTER_KEYS = {"enter", "return", "numpadenter"}
 FALSEY = {"", "false", "0", "no", "none"}
+PASSIVE_VERBS = {"scroll", "wait", "hover"}      # can run forever without ever touching the goal
+_MAP_ID = re.compile(r"\[e\d+\]")
 ARG_KEYS = ("text", "clear", "enter", "option", "path", "direction", "amount", "key", "seconds", "double")
 
 
@@ -106,6 +109,28 @@ def list_tasks(state_dir: Path | str | None = None) -> list[dict]:
             out.append({"id": s.id, "goal": s.goal[:120], "status": s.status,
                         "steps": len(s.steps), "updated": s.updated})
     return out
+
+
+# --- stall detection ------------------------------------------------------------------------
+def page_fingerprint(obs: dict) -> str:
+    """A short hash of what the page shows: URL, element map (ids stripped), visible text.
+
+    Equal fingerprints mean "the interface looks the same". Ids are stripped because they are
+    only valid per observation; the map order is stable, so a hash match still means the same
+    ids point at the same elements.
+    """
+    body = "\n".join([str(obs.get("url", "")), _MAP_ID.sub("[]", str(obs.get("text", ""))),
+                      str(obs.get("page_text", ""))[:3000]])
+    return hashlib.sha1(body.encode("utf-8", "replace")).hexdigest()[:12]
+
+
+def action_key(action: dict, elements: dict | None = None) -> str:
+    """Identity of a decision: verb + target (id and label) + args, with long text hashed."""
+    target = action.get("target")
+    name = str(((elements or {}).get(target) or {}).get("name") or "")[:60]
+    args = {k: (hashlib.sha1(str(v).encode()).hexdigest()[:8] if k == "text" else v)
+            for k, v in sorted((action.get("args") or {}).items())}
+    return json.dumps([action["action"], target, name, args], ensure_ascii=False, sort_keys=True)
 
 
 # --- what counts as a submit ----------------------------------------------------------------
@@ -216,6 +241,10 @@ How to browse:
 - Never type a password into a login you were not given. CAPTCHAs may be solved without asking the
   principal: the loop pauses on one so the captcha_solve tool can handle it. Never bypass a cookie/consent wall that
   requires a login.
+- Every step is checked against the page: an action that changed nothing is remembered, and
+  repeating it on the same page is refused ("# Already tried here"). Scrolling, waiting and
+  hovering rarely reveal what a button would: a hidden row, a "show more" or a tab needs a
+  click on its control. Pick an untouched element from the list instead.
 - If the goal is reached, answer {"action": "finish", "why": "..."}. If you are stuck after a
   failed attempt, look at the diff and try a different element; do not repeat the same click.
 - If the page does not show what you need, scroll (direction up/down) or go `back`.
@@ -238,6 +267,12 @@ def decider_prompt(ctx: dict) -> str:
         lines += [f"  {a}" for a in ctx["actions"]]
     if ctx.get("expect"):
         lines.append(f"# After your last action you expected: {ctx['expect']}")
+    if ctx.get("tried_here"):
+        lines.append("# Already tried on this exact page — nothing changed, do NOT repeat")
+        lines += [f"  {t}" for t in ctx["tried_here"]]
+    if ctx.get("untouched"):
+        lines.append("# Elements on this page you have not used yet")
+        lines += [f"  {u}" for u in ctx["untouched"]]
     lines += ["# The page now",
               str(ctx.get("elements", "")).strip() or "(nothing interactive found)",
               "",
@@ -274,7 +309,8 @@ class AgentLoop:
                  guards: Guards | None = None, task_id: str | None = None,
                  state_dir: Path | str | None = None, on_progress=None,
                  max_steps: int = 25, max_seconds: float = 600.0, max_pages: int = 30,
-                 allowed_domains=(), approved_labels=(), max_invalid: int = 2):
+                 allowed_domains=(), approved_labels=(), max_invalid: int = 2,
+                 max_vetoes: int = 3, max_stall: int = 5, max_passive: int = 3):
         if not str(goal or "").strip():
             raise ValueError("a web task needs a goal")
         self.env = env
@@ -291,6 +327,9 @@ class AgentLoop:
         self.on_progress = on_progress
         self.approved = {str(a).strip().lower() for a in approved_labels if str(a).strip()}
         self.max_invalid = max(1, int(max_invalid))
+        self.max_vetoes = max(1, int(max_vetoes))       # refused repeats before giving up
+        self.max_stall = max(2, int(max_stall))         # executed actions in a row that changed nothing
+        self.max_passive = max(1, int(max_passive))     # scroll/wait/hover in a row
         self.state = TaskState(id=task_id or self._new_id(), goal=self.goal,
                                start_url=self.start_url,
                                allowed_domains=sorted(self.guards.allowed_domains),
@@ -329,9 +368,10 @@ class AgentLoop:
             out["text_len"] = len(str(args["text"]))
         return out
 
-    def _note(self, result: str, action: dict | None = None, ok: bool = True) -> None:
+    def _note(self, result: str, action: dict | None = None, ok: bool = True,
+              extra: dict | None = None) -> None:
         a = action or {}
-        self.state.steps.append({
+        self.state.steps.append({**(extra or {}),
             "n": len(self.state.steps) + 1,
             "action": str(a.get("action") or "decide"),
             "target": a.get("target"),
@@ -371,8 +411,55 @@ class AgentLoop:
         return out
 
     # --- decisions and actions -------------------------------------------------------
-    def _context(self, obs: dict, sig) -> dict:
+    # --- stall detection -------------------------------------------------------------
+    def _settle_last(self, fp: str) -> None:
+        """Judge the previous action now that the page has been observed again."""
+        for s in reversed(self.state.steps):
+            if s.get("vetoed") or "fp" not in s:
+                continue
+            if s.get("changed") is None:
+                s["changed"] = fp != s["fp"]
+            return
+
+    def _executed(self) -> list[dict]:
+        return [s for s in self.state.steps if "fp" in s]
+
+    def _tried_here(self, fp: str) -> dict[str, dict]:
+        """key -> step for actions that changed nothing on a page that looks exactly like this."""
+        return {s["key"]: s for s in self._executed()
+                if s["fp"] == fp and s.get("changed") is False}
+
+    def _stalled(self) -> int:
+        n = 0
+        for s in reversed(self._executed()):
+            if s.get("changed") is not False:
+                break
+            n += 1
+        return n
+
+    def _repeat_reason(self, action: dict, fp: str, key: str) -> str:
+        """Why this decision should not run (empty = fine). Checked before any browser call."""
+        verb = action["action"]
+        prev = self._tried_here(fp).get(key)
+        if prev is not None:
+            return (f"you already did this on this exact page (step {prev['n']}) and nothing "
+                    f"changed; choose a different element or approach")
+        if verb in PASSIVE_VERBS:
+            run = 0
+            for s in reversed(self._executed()):
+                if s["action"] not in PASSIVE_VERBS:
+                    break
+                run += 1
+            if run >= self.max_passive:
+                return (f"{run} scroll/wait/hover steps in a row and the goal is no closer; "
+                        f"act on an element (a button, tab, link or field) instead")
+        return ""
+
+    def _context(self, obs: dict, sig, fp: str = "") -> dict:
         steps = self.state.steps
+        tried = self._tried_here(fp) if fp else {}
+        used = {s.get("target") for s in tried.values() if s.get("target")}
+        els = getattr(self.env, "elements", None) or {}
         return {
             "task": self.state.id, "goal": self.goal, "step": len(steps) + 1,
             "budget": self.guards.summary(), "url": self.state.page.get("url", ""),
@@ -383,6 +470,11 @@ class AgentLoop:
                         + (f" ({json.dumps(s['args'], ensure_ascii=False)})" if s.get("args") else "")
                         + (f" -> {s['result'][:160]}" if s.get("result") else "")
                         for s in steps[-8:]],
+            "tried_here": [" ".join(filter(None, [s["action"], s.get("target") or "",
+                                                  json.dumps(s["args"], ensure_ascii=False) if s.get("args") else ""]))
+                           for s in tried.values()],
+            "untouched": [f'{i} "{str(e.get("name") or "")[:50]}"' for i, e in els.items()
+                          if i not in used and e.get("name")][:12],
         }
 
     def _act(self, action: dict) -> tuple[bool, str]:
@@ -436,7 +528,7 @@ class AgentLoop:
             return self._stop("stopped", "error", f"{type(e).__name__}: {e}", needs=None)
 
     def _loop(self) -> dict:
-        invalid = 0
+        invalid = vetoes = 0
         while True:
             if self.guards.elapsed > self.guards.max_seconds:
                 raise GuardStop("budget", f"time budget of {self.guards.max_seconds:.0f}s used up",
@@ -447,6 +539,8 @@ class AgentLoop:
                 self.guards.check_url(url)
             self.guards.note_page(url)
             sig = detect.classify(str(obs.get("text", "")), str(obs.get("page_text", "")), url)
+            fp = page_fingerprint({**obs, "url": url})
+            self._settle_last(fp)
             self.state.page = {"url": url, "title": str(obs.get("title", ""))[:120],
                                "state": sig.kind, "state_line": sig.line(),
                                "text": str(obs.get("text", ""))[:4000], "at": _now()}
@@ -463,8 +557,14 @@ class AgentLoop:
                                   sig.line() + " — check the confirmation before reporting success",
                                   needs=None)
 
+            if self._stalled() >= self.max_stall:
+                return self._stop("needs-input", "stalled",
+                                  f"{self._stalled()} actions in a row changed nothing on the page "
+                                  f"(last: {self.state.steps[-1]['action']} {self.state.steps[-1].get('target') or ''}); "
+                                  "the agent is going in circles", needs="principal")
+
             try:
-                action = normalise_action(self.decider(self._context(obs, sig)))
+                action = normalise_action(self.decider(self._context(obs, sig, fp)))
             except ValueError as e:
                 invalid += 1
                 self._note(f"could not use the decision: {e}", ok=False)
@@ -483,6 +583,16 @@ class AgentLoop:
                 return self._stop("needs-input", "ask",
                                   action["question"] or action["why"] or "the agent needs a decision",
                                   needs="principal")
+            key = action_key(action, getattr(self.env, "elements", None))
+            reason = self._repeat_reason(action, fp, key)
+            if reason:                                # refused before touching the browser
+                vetoes += 1
+                self._note(f"not executed: {reason}", action, ok=False, extra={"vetoed": True})
+                if vetoes >= self.max_vetoes:
+                    return self._stop("needs-input", "stalled",
+                                      f"the agent keeps repeating actions that do nothing "
+                                      f"({vetoes} refused in a row; last: {reason})", needs="principal")
+                continue
             try:
                 ok, result = self._act(action)
             except ValueError as e:
@@ -492,8 +602,8 @@ class AgentLoop:
                     return self._stop("stopped", "invalid",
                                       f"{invalid} unusable actions in a row ({e})", needs=None)
                 continue
-            invalid = 0
-            self._note(result, action, ok=ok)
+            invalid = vetoes = 0
+            self._note(result, action, ok=ok, extra={"fp": fp, "key": key, "changed": None})
 
     # --- resume ----------------------------------------------------------------------
     @classmethod

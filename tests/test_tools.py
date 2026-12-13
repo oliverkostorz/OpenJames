@@ -4,7 +4,7 @@ from openjames import tools, vault, timers, paths, config, principal as pr
 import openjames.tools.notify_principal as np_
 
 names = {s["function"]["name"] for s in tools.get_tool_schemas()}
-for n in "notify_principal ask_principal gen_password store_secret secret_use timer http_get web_observe web_act web_task subagent delegate".split(): assert n in names, n
+for n in "notify_principal ask_principal gen_password store_secret secret_use timer http_get web_observe web_act web_task subagent delegate date_calc".split(): assert n in names, n
 
 tmp = pathlib.Path(tempfile.mkdtemp())
 vault.DIR = tmp / "accounts"
@@ -12,6 +12,12 @@ cfg = config.Config(["telegram"], ["x"], {"telegram": ["42"]})
 pr.load = lambda: cfg
 paths.OUTBOX = np_.OUTBOX = tmp / "out"; np_.STATE = tmp / "state"; timers.STATE = tmp / "state"; timers.F = tmp / "state" / "timers.json"; timers.INBOX = tmp / "in"
 timers.principal = pr.principal
+
+# date_calc: exact date math
+assert "2026-12-25 (Friday)" in tools.call_tool("date_calc", {"action": "add", "date": "2026-12-01", "days": 24})
+assert "5 business days" in tools.call_tool("date_calc", {"action": "diff", "date": "2026-12-01", "to": "2026-12-08"})
+assert "2026-12-04 (Friday)" in tools.call_tool("date_calc", {"action": "parse", "text": "first friday of december", "date": "2026-12-01"})
+assert "Christmas" in tools.call_tool("date_calc", {"action": "holidays", "year": 2026, "region": "uk"})
 
 # passwords: random, strong, stored without echo
 a, b = (tools.call_tool("gen_password", {})["password"] for _ in range(2))
@@ -35,4 +41,19 @@ t = tools.call_tool("timer", {"action": "set", "prompt": "ping", "in_minutes": -
 assert timers.due() == 1 and "sender: 42" in next((tmp / "in").glob("timer-*.md")).read_text()
 assert dt.datetime.fromisoformat(timers.load()[0]["at"]) > timers.now()
 assert tools.call_tool("timer", {"action": "cancel", "id": t["id"]}) == "cancelled"
+# unit_convert
+assert "1 mi = 1.60934 km" in tools.call_tool("unit_convert", {"value": 1, "from": "mi", "to": "km"})
+assert "212 f" in tools.call_tool("unit_convert", {"value": 100, "from": "c", "to": "f"})
+assert tools.call_tool("unit_convert", {"value": 1, "from": "kg", "to": "m"}).startswith("error")
+# json_query
+assert tools.call_tool("json_query", {"text": '{"a":[{"id":1},{"id":2}]}', "path": "a[*].id"}) == "[1, 2]"
+assert tools.call_tool("json_query", {"text": '{"a":{"x":1}}', "path": "a.keys()"}) == '["x"]'
+assert tools.call_tool("json_query", {"text": '{"k":"a","v":1}\n{"k":"b","v":2}', "where": "k=b", "path": "[*].v"}) == "[2]"
+assert tools.call_tool("json_query", {"file": ".env"}).startswith("ERROR")
+# text_diff
+_d = tools.call_tool("text_diff", {"a": "x\ny\n", "b": "x\nz\n"})
+assert "+1 -1" in _d and "+z" in _d and "-y" in _d
+assert tools.call_tool("text_diff", {"a": "q", "b": "q"}).startswith("identical=True")
+assert tools.call_tool("text_diff", {"path_a": ".env", "b": "x"}).startswith("ERROR")
+assert tools.call_tool("text_diff", {"path_a": "../x", "b": "x"}).startswith("ERROR")
 print("ok")
