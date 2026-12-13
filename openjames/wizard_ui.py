@@ -73,7 +73,7 @@ $('next').onclick=async()=>{
   sel().forEach(c=>{who[c]=$('who_'+c).value.trim()});document.querySelectorAll('input[data-k],input[data-bk]').forEach(i=>{if(i.value)secrets[i.dataset.k||i.dataset.bk]=i.value});
   const r=await api('save',{channels:sel(),backends:order,who,secrets});show(5);let h='<div class="note ok">Saved. Settings are in config.toml and .env.</div>';
   const first=sel()[0];h+='<div class=box><b>How to talk to your assistant</b><div class=note>'+esc(r.how)+'</div></div>';
-  h+='<div class=box><b>Next</b><div class=note>Open a terminal in the OpenJames folder and run:\n  uv run openjames doctor\n  uv run openjames deploy</div></div>';
+  h+='<div class=box><b>Status</b><div class=note>'+(r.started?'Background service installed and running. Nothing else to do.':'Not running yet: see the message below, then run in a terminal:\n  uv run openjames deploy')+'</div></div>';
   if(r.warnings.length)h+='<div class=err>'+r.warnings.map(esc).join('<br>')+'</div>';$('done').innerHTML=h;
   if($('gm').checked)gmail()}
  else window.close()};
@@ -131,10 +131,16 @@ def save(d: dict) -> dict:
         os.environ.setdefault("HOME", str(os.path.expanduser("~")))
         err = channels.get("imessage").check()
         if err: warns.append(err)
-    how = ("FIRST start her: open a terminal in this folder and run `uv run openjames listen` (leave it running; "
-           "she only answers while it runs, `uv run openjames deploy` keeps it running in the background). "
-           "Then message her:\n\n") + "\n\n".join(f"{c}: {HOW.get(c, 'Message the assistant on this channel from your allow-listed account.')}" for c in cfg.channels)
-    return dict(ok=True, how=how, warnings=warns)
+    dep = {}
+    if d.get("deploy", True):
+        from . import deploy
+        dep = deploy.install()
+        warns += dep["notes"]
+        if not dep["ok"]: warns.append(f"Could not start the background service: {dep.get('why')}. Run `uv run openjames deploy` in a terminal to retry.")
+    started = dep.get("ok")
+    how = (("She is already running in the background and restarts by herself after every reboot. Now message her:\n\n") if started else
+           ("FIRST start her: open a terminal in this folder and run `uv run openjames deploy`. Then message her:\n\n")) + "\n\n".join(f"{c}: {HOW.get(c, 'Message the assistant on this channel from your allow-listed account.')}" for c in cfg.channels)
+    return dict(ok=True, how=how, warnings=warns, started=bool(started))
 
 
 def discover(channel: str, secs: dict) -> dict:

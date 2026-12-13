@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>org.openjames.listener</string>
+  <key>Label</key><string>{{LABEL}}</string>
   <key>ProgramArguments</key><array><string>{{PYTHON}}</string><string>-m</string><string>openjames.listener</string></array>
   <key>WorkingDirectory</key><string>{{ROOT}}</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>{{PATH}}</string>
+    <key>HOME</key><string>{{HOME}}</string>
+  </dict>
   <key>KeepAlive</key><true/>
   <key>RunAtLoad</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>{{ROOT}}/state/listener.log</string>
   <key>StandardErrorPath</key><string>{{ROOT}}/state/listener.err</string>
 </dict></plist>

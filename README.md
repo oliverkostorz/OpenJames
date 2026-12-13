@@ -7,12 +7,11 @@ Status: early (v0.2). Nine channels are implemented; none needs a public URL, tu
 ## Quick start (about 5 minutes)
 Needs macOS or Linux, Python 3.12+ and [uv](https://docs.astral.sh/uv/). Chrome is only needed for the web tools.
 ```bash
-git clone <this repo> && cd OpenJames
-uv sync
-uv run openjames init      # opens a setup window (add --terminal for the text wizard): channels, backends + fallback order, your allowed id, secrets -> .env (mode 600)
-uv run openjames doctor    # live-checks every credential
-uv run openjames deploy    # renders a launchd/systemd unit; you review and install it
+git clone https://github.com/oliverkostorz/OpenJames.git && cd OpenJames && ./setup.sh
 ```
+`setup.sh` installs uv if needed, runs `uv sync`, and opens the setup window (channels, backends + fallback order, your allowed id, secrets -> `.env`, mode 600). When you press Finish it installs the background service itself (launchd on macOS, systemd --user on Linux): the assistant starts now and again after every restart. Nothing else to run.
+
+Useful afterwards: `uv run openjames status` (is it running?), `uv run openjames doctor` (live-checks every credential), `uv run openjames deploy` (re-installs the service; `--print` only shows it), `uv run openjames init --terminal` (text wizard).
 1. In `init`, pick **one** channel to start (Telegram is the quickest) and **one** backend you already have (a subscription CLI such as `claude`, or an OpenRouter key).
 2. Message your bot from the account you allow-listed. The listener writes `inbox/*.md`, the orchestrator answers into `outbox/*.md`, and the listener sends it back.
 3. Add more channels later by re-running `init`; secrets go only to `.env`.

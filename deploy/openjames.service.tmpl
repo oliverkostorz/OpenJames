@@ -3,8 +3,10 @@ Description=OpenJames listener
 
 [Service]
 WorkingDirectory={{ROOT}}
+Environment=PATH={{PATH}}
 ExecStart={{PYTHON}} -m openjames.listener
 Restart=always
+RestartSec=10
 
 [Install]
 WantedBy=default.target

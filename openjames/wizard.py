@@ -105,4 +105,6 @@ def main():
         os.environ.update(env); err = channels.get("imessage").check()
         print("\n[imessage] " + (err or "chat.db readable, good.") + "\n[imessage] To talk to your assistant: open Messages and write to YOURSELF (the 'note to self' chat); replies start with a robot emoji.")
     gmail_step()
-    print(f"\nWrote {CONFIG.name} and .env. Next: `uv run openjames doctor`, then `uv run openjames deploy`.")
+    print(f"\nWrote {CONFIG.name} and .env. Starting the background service ...")
+    from . import deploy
+    return deploy.main()
