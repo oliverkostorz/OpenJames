@@ -1,6 +1,6 @@
 import sys
 
-HELP = "usage: openjames init | doctor | run | listen | deploy"
+HELP = "usage: openjames init [--terminal] | doctor | run | listen | deploy"
 
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""

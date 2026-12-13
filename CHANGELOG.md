@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+- `openjames init` now opens a setup window (local page in a Chrome/Edge app window; `--terminal` keeps the text wizard).
+- Gmail step: empty username is suggested instead of silently skipping; skip message names the missing fields.
+- iMessage: actionable Full Disk Access error, self-chat ("note to self") works as the way to talk to the assistant, replies carry a robot marker, attributedBody texts are read.
+
 ## 0.1.0 (2026-11-15)
 
 ### Added

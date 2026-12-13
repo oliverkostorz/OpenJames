@@ -26,6 +26,12 @@ def write_env(values: dict[str, str]):
     ENV.write_text("\n".join(lines) + "\n"); ENV.chmod(0o600)
 
 
+def suggest_username(first: str, last: str) -> str:
+    import re, secrets
+    base = re.sub(r"[^a-z0-9]", "", (first + last).lower())[:20] or "assistant"
+    return f"{base}{secrets.randbelow(9000) + 1000}"
+
+
 def gmail_step():
     """Optional: create the assistant's Gmail account (human-paced, real Chrome, SMS code typed here)."""
     from . import gmail_signup as g
@@ -33,10 +39,11 @@ def gmail_step():
     print("   one attempt per phone number. If Google asks for an ID/video check it stops and tells you.")
     if input("   Create it now? [y/N] ").strip().lower() != "y": return
     first, last = input("   First name: ").strip(), input("   Last name: ").strip()
-    user = input("   Preferred username (before @gmail.com): ").strip()
+    user = input("   Preferred username (before @gmail.com, Enter = suggest one): ").strip() or suggest_username(first, last)
+    print(f"   using username {user}")
     bday = input("   Your birthday YYYY-MM-DD: ").strip()
     phone = input("   Phone number you control (+country code): ").strip()
-    if not all((first, last, user, bday, phone)): print("   incomplete, skipped."); return
+    if not all((first, last, user, bday, phone)): print("   skipped: still missing " + ", ".join(n for n, v in (("first name", first), ("last name", last), ("birthday", bday), ("phone", phone)) if not v) + ". Re-run `uv run openjames init` to try again."); return
 
     def ask_code(prompt, timeout_s):
         import select, sys
@@ -52,6 +59,10 @@ def gmail_step():
 
 
 def main():
+    import sys
+    if "--terminal" not in sys.argv and sys.stdin.isatty() and (platform.system() == "Darwin" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        from .wizard_ui import main as ui
+        return ui()
     print("OpenJames setup. Nothing leaves this machine; secrets are stored in .env (mode 600, gitignored).")
     opts = []
     for c in CHANNELS:
@@ -90,5 +101,8 @@ def main():
             if v: env[k] = v
     if env: write_env(env)
     CONFIG.write_text(dump(cfg))
+    if "imessage" in chosen:
+        os.environ.update(env); err = channels.get("imessage").check()
+        print("\n[imessage] " + (err or "chat.db readable, good.") + "\n[imessage] To talk to your assistant: open Messages and write to YOURSELF (the 'note to self' chat); replies start with a robot emoji.")
     gmail_step()
     print(f"\nWrote {CONFIG.name} and .env. Next: `uv run openjames doctor`, then `uv run openjames deploy`.")

@@ -18,12 +18,17 @@ assert em.authenticated(ok) and not em.authenticated(bad) and em.text_of(ok).str
 d = pathlib.Path(tempfile.mkdtemp()) / "chat.db"
 con = sqlite3.connect(d)
 con.executescript("create table handle(ROWID integer primary key, id text);"
-                  "create table message(ROWID integer primary key, handle_id int, text text, is_from_me int);"
-                  "insert into handle values(1,'+491');insert into message values(1,1,'old',0);")
+                  "create table message(ROWID integer primary key, handle_id int, text text, attributedBody blob, is_from_me int);"
+                  "insert into handle values(1,'+491');insert into message values(1,1,'old',null,0);")
 con.commit()
 ch = im.IMessage(d); assert ch.poll() == []
-con.execute("insert into message values(2,1,'new',0)"); con.execute("insert into message values(3,1,'mine',1)"); con.commit()
+con.execute("insert into message values(2,1,'new',null,0)"); con.execute("insert into message values(3,1,'mine',null,1)"); con.commit()
 assert [(m.sender, m.text) for m in ch.poll()] == [("+491", "new")] and ch.poll() == []
+# self-chat ('note to self'): own typing is accepted once the principal is bound, our own marked replies never
+ch.bind(["+491"])
+con.execute("insert into message values(4,1,'hi me',null,1)"); con.execute("insert into message values(5,1,?,null,1)", (im.IMessage.MARK + "reply",))
+con.execute("insert into message values(6,1,null,?,0)", (b"\x01+NSString\x01\x94\x84\x01+\x05hello\x86",)); con.commit()
+assert [m.text for m in ch.poll()] == ["hi me", "hello"], "self-chat + attributedBody"
 
 # fake HTTP transport for the REST channels
 calls = []

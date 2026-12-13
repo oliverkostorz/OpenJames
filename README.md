@@ -9,7 +9,7 @@ Needs macOS or Linux, Python 3.12+ and [uv](https://docs.astral.sh/uv/). Chrome 
 ```bash
 git clone <this repo> && cd OpenJames
 uv sync
-uv run openjames init      # wizard: channels, backends + fallback order, your allowed id, secrets -> .env (mode 600)
+uv run openjames init      # opens a setup window (add --terminal for the text wizard): channels, backends + fallback order, your allowed id, secrets -> .env (mode 600)
 uv run openjames doctor    # live-checks every credential
 uv run openjames deploy    # renders a launchd/systemd unit; you review and install it
 ```
@@ -31,7 +31,7 @@ All channels are polled: no public URL, tunnel or webhook.
 | sms | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Twilio account + number (paid) | yes |
 | whatsapp | Twilio SID/token, `TWILIO_WHATSAPP_FROM` | join the Twilio sandbox from your phone | no |
 | signal | `SIGNAL_NUMBER` | install `signal-cli`, link or register a number | no |
-| imessage | none | macOS only, Full Disk Access for the job | no |
+| imessage | none | macOS only, Full Disk Access for the terminal/job; then write to yourself in Messages (replies start with a robot emoji) | no |
 
 Status: all channels are covered by mocked tests; only some have run live (see CHANGELOG once it exists).
 
