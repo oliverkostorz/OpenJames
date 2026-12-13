@@ -17,7 +17,7 @@ assert em.authenticated(ok) and not em.authenticated(bad) and em.text_of(ok).str
 # imessage: skips history, then yields only new inbound texts
 d = pathlib.Path(tempfile.mkdtemp()) / "chat.db"
 con = sqlite3.connect(d)
-con.executescript("create table handle(ROWID integer primary key, id text);"
+con.executescript("create table handle(ROWID integer primary key, id text);create table chat(ROWID integer primary key, chat_identifier text);create table chat_message_join(chat_id int, message_id int);"
                   "create table message(ROWID integer primary key, handle_id int, text text, attributedBody blob, is_from_me int);"
                   "insert into handle values(1,'+491');insert into message values(1,1,'old',null,0);")
 con.commit()
@@ -29,6 +29,10 @@ ch.bind(["+491"])
 con.execute("insert into message values(4,1,'hi me',null,1)"); con.execute("insert into message values(5,1,?,null,1)", (im.IMessage.MARK + "reply",))
 con.execute("insert into message values(6,1,null,?,0)", (b"\x01+NSString\x01\x94\x84\x01+\x05hello\x86",)); con.commit()
 assert [m.text for m in ch.poll()] == ["hi me", "hello"], "self-chat + attributedBody"
+# outgoing self-chat row without a handle (handle_id 0) is matched through its chat; spaces in the number don't matter
+ch.bind(["+49 1 2"]); con.execute("insert into chat values(1,'+4912')"); con.execute("insert into message values(7,0,'nohandle',null,1)")
+con.execute("insert into chat_message_join values(1,7)"); con.commit()
+assert [m.text for m in ch.poll()] == ["nohandle"], "handle-less self-chat row"
 
 # fake HTTP transport for the REST channels
 calls = []

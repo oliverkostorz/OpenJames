@@ -114,7 +114,8 @@ def meta() -> dict:
 HOW = {
     "imessage": "Open the Messages app and write to YOURSELF (your own number or Apple ID, the 'note to self' chat). "
                 "Your assistant answers in the same chat; its replies start with a robot emoji. "
-                "Before that works: Full Disk Access for the terminal and Messages signed in.",
+                "Before that works: Full Disk Access for the terminal and Messages signed in. "
+                "Use the exact number/Apple ID entered in setup; the first reply can take a few seconds (she checks every 3 s).",
     "telegram": "Open your bot in Telegram and send it a message. It answers there.",
     "email": "Write an email to the assistant's address from your own address. It replies by email.",
     "ntfy": "Publish to your IN topic from the ntfy app; answers appear on your OUT topic.",
@@ -130,7 +131,9 @@ def save(d: dict) -> dict:
         os.environ.setdefault("HOME", str(os.path.expanduser("~")))
         err = channels.get("imessage").check()
         if err: warns.append(err)
-    how = "\n\n".join(f"{c}: {HOW.get(c, 'Message the assistant on this channel from your allow-listed account.')}" for c in cfg.channels)
+    how = ("FIRST start her: open a terminal in this folder and run `uv run openjames listen` (leave it running; "
+           "she only answers while it runs, `uv run openjames deploy` keeps it running in the background). "
+           "Then message her:\n\n") + "\n\n".join(f"{c}: {HOW.get(c, 'Message the assistant on this channel from your allow-listed account.')}" for c in cfg.channels)
     return dict(ok=True, how=how, warnings=warns)
 
 

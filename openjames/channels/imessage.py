@@ -4,7 +4,10 @@ import pathlib, sqlite3, subprocess
 from . import Channel, Message
 
 DB = pathlib.Path.home() / "Library/Messages/chat.db"
-SEND = 'on run {who, body}\ntell application "Messages" to send body to buddy who of (1st account whose service type = iMessage)\nend run'
+# 1:1 chat by id works for the self-chat too (buddy lookup of your own number often delivers nothing); buddy is the fallback
+SEND = ('on run {who, body}\ntell application "Messages"\n'
+        'try\nsend body to chat id ("iMessage;-;" & who)\non error\n'
+        'send body to buddy who of (1st account whose service type = iMessage)\nend try\nend tell\nend run')
 
 
 class IMessage(Channel):
@@ -44,20 +47,28 @@ class IMessage(Channel):
             return tail[off:off + n].decode("utf-8", "ignore") or None
         except Exception: return None
 
+    @staticmethod
+    def _norm(x): return "".join(x.split()).lower()        # "+49 151 123" == "+49151123"
+
     def poll(self):
         if self.last is None:                            # start from "now": never replay history
             self.last = self._q("select coalesce(max(ROWID),0) from message")[0][0]; return []
         # inbound from the principal, plus what the principal types in the self-chat ('note to self': is_from_me=1);
         # our own replies start with MARK and are skipped
-        rows = self._q("select m.ROWID, h.id, m.text, m.attributedBody, m.is_from_me from message m "
-                       "join handle h on h.ROWID = m.handle_id where m.ROWID > ? order by m.ROWID", (self.last,))
+        # the self-chat can carry handle_id 0 on outgoing rows, so fall back to the 1:1 chat's identifier
+        rows = self._q("select m.ROWID, coalesce(h.id, c.chat_identifier), m.text, m.attributedBody, m.is_from_me from message m "
+                       "left join handle h on h.ROWID = m.handle_id "
+                       "left join chat_message_join j on j.message_id = m.ROWID left join chat c on c.ROWID = j.chat_id "
+                       "where m.ROWID > ? order by m.ROWID", (self.last,))
         if rows: self.last = rows[-1][0]
         out = []
         for _, h, t, blob, mine in rows:
             body = self._body(t, blob)
-            if not body or body.startswith(self.MARK): continue
-            if mine and h.lower() not in self.allowed: continue      # outbound to someone else: not for us
-            out.append(Message("imessage", h.lower(), body))
+            if not body or body.startswith(self.MARK) or not h: continue
+            known = {self._norm(a): a for a in self.allowed}
+            who = known.get(self._norm(h), self._norm(h))        # report the principal exactly as configured
+            if mine and self._norm(h) not in known: continue     # outbound to someone else: not for us
+            out.append(Message("imessage", who, body))
         return out
 
     def send(self, to, text):
