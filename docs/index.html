@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenJames – a self-hosted AI assistant you message from your own chat</title>
+<meta name="description" content="Open-source personal AI assistant. Text it over Telegram, ntfy, email and more. No public URL, no webhook, runs on your machine. MIT.">
+<style>body{font:17px/1.6 system-ui,sans-serif;max-width:46rem;margin:3rem auto;padding:0 1rem;color:#1a1a1a}
+h1{font-size:2.2rem;margin-bottom:.2rem}code,pre{background:#f3f3f3;border-radius:6px}pre{padding:1rem;overflow:auto}code{padding:.1rem .3rem}
+a{color:#0b5fff}table{border-collapse:collapse}td,th{border-bottom:1px solid #ddd;padding:.3rem .8rem;text-align:left}.cta{display:inline-block;background:#0b5fff;color:#fff;padding:.6rem 1.2rem;border-radius:8px;text-decoration:none}</style></head>
+<body>
+<h1>OpenJames</h1>
+<p><strong>A personal AI assistant you message from your own chat. It runs on your machine, uses the model subscriptions you already have, and keeps your data with you.</strong></p>
+<p><a class="cta" href="https://github.com/oliverkostorz/OpenJames">View on GitHub</a> &nbsp; MIT · v0.2 · early</p>
+<h2>How it works</h2>
+<p>A small listener polls your chat channel (no public URL, tunnel or webhook), writes each message from an allow-listed sender to a file, and an orchestrator runs it through your chain of backends (claude, codex, gemini CLIs, then OpenRouter) with tools: timers, a credential vault, a question queue, read-only HTTP, a Chrome driver with a submit gate. It can write a missing tool itself.</p>
+<h2>Quick start (about 5 minutes)</h2>
+<pre>git clone https://github.com/oliverkostorz/OpenJames.git &amp;&amp; cd OpenJames &amp;&amp; ./setup.sh</pre>
+<p>Needs macOS or Linux, Python 3.12+ and uv. The setup window picks your channel, backends and allowed id, then installs the background service.</p>
+<h2>Channels</h2>
+<p>Telegram, ntfy, email, Matrix, Discord, Slack, SMS, WhatsApp (Twilio), Signal, iMessage. All polled.</p>
+<h2>Honest status</h2>
+<p>Early. All channels have mocked tests; only some have run live. Self-written tools run with your user's privileges, so read them. Allow-listed senders only, secrets in <code>.env</code>, no telemetry.</p>
+<p><a href="https://github.com/oliverkostorz/OpenJames/blob/main/docs/FAQ.md">FAQ</a></p>
+</body></html>
