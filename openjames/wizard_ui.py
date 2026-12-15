@@ -78,10 +78,8 @@ $('next').onclick=async()=>{
   if($('gm').checked)gmail()}
  else window.close()};
 async function gmail(){const b={first:$('g_first').value,last:$('g_last').value,user:$('g_user').value,bday:$('g_bday').value,phone:$('g_phone').value};
- $('done').insertAdjacentHTML('beforeend','<div class=box><b>Gmail signup</b><div id=gmlog class=note>starting...</div><div id=gmcode style=display:none class=f><span>SMS code from Google</span><input type=text id=code> <button id=sendcode>Send</button></div></div>');
- $('sendcode').onclick=()=>{api('code',{code:$('code').value});$('gmcode').style.display='none'};
- const r0=await api('gmail',b);if(r0.error){$('gmlog').textContent=r0.error;return}
- gmPoll=setInterval(async()=>{const s=await api('gmail_status');$('gmlog').textContent=s.log.join('\n');$('gmcode').style.display=s.need_code?'block':'none';if(s.done)clearInterval(gmPoll)},1500)}
+ $('done').insertAdjacentHTML('beforeend','<div class=box><b>Gmail signup</b><div id=gmlog class=note>starting...</div></div>');
+ const r0=await api('gmail',b);$('gmlog').textContent=r0.error||('Running in the background now ('+r0.user+'@gmail.com). You can close this window and start chatting; the assistant asks for the SMS code on your chat channel.')}
 (async()=>{M=await api('meta');$('chs').innerHTML=M.channels.map(c=>`<label class=opt><input type=checkbox value=${c.name} ${c.ok?'':'disabled'}><span><b>${c.name}</b><small>${esc(c.note)}</small></span></label>`).join('');show(1)})();
 </script>
 """
@@ -150,24 +148,11 @@ def discover(channel: str, secs: dict) -> dict:
 
 
 def gmail_run(b: dict) -> None:
-    from . import gmail_signup as g
-    S = State; S.log, S.done, S.need_code = ["starting..."], False, False
-    say = lambda m: S.log.append(str(m))
-
-    def ask_code(prompt, timeout_s):
-        S.need_code = True; say(prompt)
-        try: return S.codes.get(timeout=timeout_s)
-        except queue.Empty: return ""
-        finally: S.need_code = False
-    try:
-        r = g.signup(b["first"], b["last"], b["user"], b["bday"], b["phone"], ask_code, say=say)
-        say(f"-> {r['status']}" + (f": {r.get('why')}" if r.get("why") else ""))
-        if r["status"] == "done":
-            say("Now 2-step verification and an app password for the email channel ...")
-            s = g.secure_account(b["phone"], ask_code, say=say)
-            say(f"-> {s['status']}" + (f" at {s.get('step')}: {s.get('why')}" if s.get("why") else " (saved to .env)"))
-    except Exception as e: say(f"error: {type(e).__name__}: {e}")
-    S.done = True
+    """Hand the signup to a detached background process (it outlives this window)."""
+    from . import gmail_bg
+    from .config import load
+    cfg = load(); ch = cfg.channels[0] if cfg.channels else ""
+    gmail_bg.launch(dict(b, channel=ch, sender=(cfg.allowed_senders.get(ch) or [""])[0]))
 
 
 class H(BaseHTTPRequestHandler):
@@ -204,7 +189,7 @@ class H(BaseHTTPRequestHandler):
                 if not all(body.get(k, "").strip() for k in ("first", "last", "bday", "phone")):
                     return self._send(200, dict(error="Please fill first name, last name, birthday and phone."))
                 body["user"] = body.get("user", "").strip() or suggest_username(body["first"], body["last"])
-                threading.Thread(target=gmail_run, args=(body,), daemon=True).start(); return self._send(200, dict(ok=True, user=body["user"]))
+                gmail_run(body); return self._send(200, dict(ok=True, user=body["user"]))
             if u.path == "/api/code": State.codes.put(body.get("code", "").strip()); return self._send(200, dict(ok=True))
         except Exception as e: return self._send(500, dict(error=f"{type(e).__name__}: {e}"))
         self._send(404, {})

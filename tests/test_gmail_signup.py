@@ -22,3 +22,9 @@ assert "do NOT click Create" in g.app_password_goal()
 assert g._candidates("Your app password: abcd efgh ijkl mnop  x") == ["abcdefghijklmnop"]
 assert g.secure_account("+49", lambda *a: "", say=lambda *_: None)["status"] == "refused"
 print("ok2")
+from openjames import gmail_bg
+assert gmail_bg.parse_code("123 456") == "123456" and gmail_bg.parse_code("G-123456") == "123456" and gmail_bg.parse_code("hello 123456 x") is None
+gmail_bg.WAIT = Path(tempfile.mkdtemp()) / "w"; gmail_bg.CODE = gmail_bg.WAIT.with_name("c")
+assert not gmail_bg.offer_code("123456"); gmail_bg.WAIT.write_text("1")
+assert gmail_bg.offer_code("123 456") and gmail_bg.CODE.read_text() == "123456" and not gmail_bg.offer_code("hi")
+print("ok3")

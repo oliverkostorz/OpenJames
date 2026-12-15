@@ -37,7 +37,7 @@ def gmail_step():
     from . import gmail_signup as g
     print("\n3) Gmail account for the assistant (optional). It opens Chrome on this machine and signs up like a person;")
     print("   one attempt per phone number. If Google asks for an ID/video check it stops and tells you.")
-    if input("   Create it now? [y/N] ").strip().lower() != "y": return
+    if input("   Create it now? [y/N] ").strip().lower() != "y": return None
     first, last = input("   First name: ").strip(), input("   Last name: ").strip()
     user = input("   Preferred username (before @gmail.com, Enter = suggest one): ").strip() or suggest_username(first, last)
     print(f"   using username {user}")
@@ -45,17 +45,16 @@ def gmail_step():
     phone = input("   Phone number you control (+country code): ").strip()
     if not all((first, last, user, bday, phone)): print("   skipped: still missing " + ", ".join(n for n, v in (("first name", first), ("last name", last), ("birthday", bday), ("phone", phone)) if not v) + ". Re-run `uv run openjames init` to try again."); return
 
-    def ask_code(prompt, timeout_s):
-        import select, sys
-        print(f"   {prompt} (waiting up to {timeout_s // 60} min, Enter on empty = give up)")
-        r, _, _ = select.select([sys.stdin], [], [], timeout_s)
-        return sys.stdin.readline().strip() if r else ""
-    r = g.signup(first, last, user, bday, phone, ask_code, say=lambda m: print("  ", m))
-    print(f"   -> {r['status']}" + (f": {r.get('why')}" if r.get("why") else f" ({r.get('username')}; password is in private/accounts/gmail.txt)"))
-    if r["status"] != "done": return
-    print("   Next: 2-step verification (same phone, a second SMS) and an app password so the email channel can log in.")
-    s = g.secure_account(phone, ask_code, say=lambda m: print("  ", m))
-    print(f"   -> {s['status']}" + (f" at {s.get('step')}: {s.get('why')}" if s.get("why") else " (EMAIL_ADDRESS + EMAIL_APP_PASSWORD saved to .env; nothing printed)"))
+    return dict(first=first, last=last, user=user, bday=bday, phone=phone)
+
+
+def start_gmail_bg(job: dict, cfg) -> None:
+    """After setup: run the signup detached; the SMS code is exchanged over the user's first chat channel."""
+    from . import gmail_bg
+    ch = cfg.channels[0] if cfg.channels else ""
+    who = (cfg.allowed_senders.get(ch) or [""])[0]
+    gmail_bg.launch(dict(job, channel=ch, sender=who))
+    print("   Gmail signup runs in the background now" + (f"; the SMS code is requested on {ch}." if who else "; no chat channel, see state/gmail.log."))
 
 
 def main():
@@ -104,7 +103,9 @@ def main():
     if "imessage" in chosen:
         os.environ.update(env); err = channels.get("imessage").check()
         print("\n[imessage] " + (err or "chat.db readable, good.") + "\n[imessage] To talk to your assistant: open Messages and write to YOURSELF (the 'note to self' chat); replies start with a robot emoji.")
-    gmail_step()
+    gmail_job = gmail_step()
     print(f"\nWrote {CONFIG.name} and .env. Starting the background service ...")
     from . import deploy
-    return deploy.main()
+    rc = deploy.main()
+    if gmail_job: start_gmail_bg(gmail_job, cfg)
+    return rc

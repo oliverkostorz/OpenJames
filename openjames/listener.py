@@ -3,7 +3,7 @@ and start the orchestrator. No model calls here."""
 from __future__ import annotations
 import subprocess, sys, time, datetime as dt
 from dotenv import load_dotenv
-from . import channels, timers
+from . import channels, timers, gmail_bg
 from .config import load
 from .paths import ENV, INBOX, OUTBOX, ROOT
 
@@ -16,6 +16,7 @@ def tick(chs, cfg):
             print(f"{ch.name} poll error:", type(e).__name__, file=sys.stderr); continue
         for m in msgs:
             if m.sender not in cfg.allowed_senders.get(ch.name, []): continue   # drop everyone else
+            if gmail_bg.offer_code(m.text): continue      # SMS code for the background Gmail signup
             stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
             (INBOX / f"{ch.name}-{stamp}.md").write_text(f"channel: {ch.name}\nsender: {m.sender}\n\n{m.text}\n"); new = True
     for f in OUTBOX.glob("*.md"):
