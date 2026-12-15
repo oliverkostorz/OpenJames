@@ -9,7 +9,7 @@ import json, os, re, subprocess, sys, time
 from .paths import ROOT, STATE, OUTBOX
 
 JOB, WAIT, CODE, LOG = STATE / "gmail_job.json", STATE / "gmail_wait", STATE / "gmail_code", STATE / "gmail.log"
-CODE_RE = re.compile(r"^\D*(\d{3})\D?(\d{3})\D*$")
+CODE_RE = re.compile(r"^\s*(?:G-)?(\d{3})[\s-]?(\d{3})\s*$")
 
 
 def parse_code(text: str) -> str | None:

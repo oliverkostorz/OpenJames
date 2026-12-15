@@ -56,4 +56,10 @@ assert "+1 -1" in _d and "+z" in _d and "-y" in _d
 assert tools.call_tool("text_diff", {"a": "q", "b": "q"}).startswith("identical=True")
 assert tools.call_tool("text_diff", {"path_a": ".env", "b": "x"}).startswith("ERROR")
 assert tools.call_tool("text_diff", {"path_a": "../x", "b": "x"}).startswith("ERROR")
+# csv_query
+_c = "name,qty\na,3\nb,5\nc,1"
+assert tools.call_tool("csv_query", {"text": _c, "agg": "sum:qty"}).startswith("9")
+assert tools.call_tool("csv_query", {"text": _c, "where": "qty>2", "sort": "-qty", "select": "name"}) == '[{"name": "b"}, {"name": "a"}]'
+assert tools.call_tool("csv_query", {"file": ".env"}).startswith("ERROR")
+assert tools.call_tool("csv_query", {"text": _c, "where": "zz=1"}).startswith("ERROR")
 print("ok")
