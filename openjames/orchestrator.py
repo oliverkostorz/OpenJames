@@ -11,6 +11,9 @@ def build_system() -> str:
     parts = [(ROOT / "instructions" / n).read_text() for n in ("meta.md",) if (ROOT / "instructions" / n).exists()]
     notes = MEMORY / "README.md"
     if notes.exists(): parts.append("# Memory index\n" + notes.read_text()[:4000])
+    prefs = MEMORY / "private" / "preferences.md"  # gitignored; the principal's standing style/behaviour rules
+    if prefs.exists() and prefs.read_text().strip():
+        parts.append("# Principal preferences (always follow, in every reply)\n" + prefs.read_text()[-4000:])
     return "\n\n".join(parts)
 
 
